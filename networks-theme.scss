@@ -1,0 +1,159 @@
+/*-- scss:defaults --*/
+
+$primary:       #003F7F;
+$secondary:     #0099CC;
+$success:       #2E8B57;
+$info:          #0077AA;
+$warning:       #E8A020;
+$danger:        #CC3333;
+$light:         #F4F7FB;
+$dark:          #001B3A;
+
+$body-bg:       #FFFFFF;
+$body-color:    #1A1A2E;
+$link-color:    #0060B0;
+
+$font-family-sans-serif: "Inter", "Segoe UI", system-ui, sans-serif;
+$font-family-monospace:  "JetBrains Mono", "Fira Code", monospace;
+$font-size-base:         1rem;
+
+$headings-color:         #003F7F;
+$headings-font-weight:   700;
+
+$border-radius:          0.5rem;
+$border-color:           #D0DCF0;
+
+/*-- scss:rules --*/
+
+/* Sidebar — light background, dark text */
+.sidebar {
+  background-color: #F0F4FA !important;
+  color: #1A1A2E !important;
+  border-right: 1px solid #C8D8F0;
+}
+
+.sidebar a {
+  color: #0060B0 !important;
+}
+
+.sidebar a:hover {
+  color: #003F7F !important;
+  text-decoration: none;
+}
+
+.sidebar .sidebar-section-item,
+.sidebar .menu-text {
+  color: #003F7F !important;
+  font-weight: 600;
+}
+
+.sidebar .active > .menu-text,
+.sidebar .active > a {
+  color: #003F7F !important;
+  font-weight: 700;
+  border-left: 3px solid #0099CC;
+  padding-left: 6px;
+}
+
+/* Navbar — keep dark */
+.navbar {
+  background: linear-gradient(90deg, #001B3A 0%, #003F7F 100%) !important;
+  border-bottom: 3px solid #0099CC;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+
+.navbar-brand,
+.navbar-title {
+  color: #FFFFFF !important;
+}
+
+.navbar a {
+  color: #C8D8F0 !important;
+}
+
+/* TOC */
+#TOC {
+  border-left: 3px solid #0099CC;
+  padding-left: 1rem;
+  font-size: 0.9rem;
+}
+
+#TOC a {
+  color: #0060B0;
+}
+
+#TOC a:hover {
+  color: #0099CC;
+}
+
+#TOC .active {
+  color: #003F7F;
+  font-weight: 600;
+}
+
+/* Code */
+pre.sourceCode {
+  background-color: #EEF4FB !important;
+  border-left: 4px solid #0099CC;
+  border-radius: 0.5rem;
+  color: #1A1A2E !important;
+}
+
+pre.sourceCode code {
+  background-color: transparent !important;
+  color: #1A1A2E !important;
+  padding: 0;
+}
+
+code {
+  color: #005A8E;
+  background-color: #E4EEF8;
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+}
+
+pre code {
+  background-color: transparent;
+  color: #1A1A2E;
+  padding: 0;
+}
+
+/* syntax highlighting tokens — readable on light bg */
+.sourceCode .kw { color: #003F7F; font-weight: 600; }
+.sourceCode .fu { color: #0060B0; }
+.sourceCode .st { color: #2E7D32; }
+.sourceCode .co { color: #888888; font-style: italic; }
+.sourceCode .dv, .sourceCode .fl { color: #7B3F00; }
+
+/* Callouts */
+.callout-note    { border-left: 4px solid #0099CC !important; }
+.callout-tip     { border-left: 4px solid #2E8B57 !important; }
+.callout-warning { border-left: 4px solid #E8A020 !important; }
+
+/* Footer */
+.nav-footer {
+  background-color: #001B3A;
+  color: #C8D8F0;
+  border-top: 2px solid #0099CC;
+}
+
+.nav-footer a { color: #7EC8E3; }
+
+/* Page title */
+h1.title {
+  color: #003F7F;
+  border-bottom: 3px solid #0099CC;
+  padding-bottom: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+h2, h3 { color: #003F7F; }
+h4, h5, h6 { color: #0060B0; }
+
+.breadcrumb-item a { color: #0060B0; }
+
+#quarto-back-to-top {
+  background-color: #003F7F;
+  color: white;
+  border-radius: 50px;
+}

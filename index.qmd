@@ -1,11 +1,41 @@
 ---
-title: "networks_learning_materials.github.io"
+title: "Welcome to Networks and Beyond"
+subtitle: "Teaching and Learning Materials on Network Analysis Methods"
+toc: false
 ---
 
-This is a Quarto website.
+Welcome to **Networks and Beyond**, a collection of teaching and learning materials covering five core network analysis methods used in educational research and the learning sciences.
 
-To learn more about Quarto websites visit <https://quarto.org/docs/websites>.
+These materials are designed to support researchers, educators, and students who want to understand, apply, and critically evaluate network-based approaches to the analysis of learning and interaction data.
 
-```{r}
-1 + 1
-```
+---
+
+## What You Will Find Here
+
+Each section introduces one network analysis method, covering its theoretical foundations, practical methods, and applied examples from real educational contexts.
+
+---
+
+## Table of Contents
+
+### 1. Transition Network Analysis
+
+- [1.1 Student-AI collaboration: Programming tasks](1_tna/StudyChat_tna_workshop26.qmd)
+
+### 2. Co-occurrence Network Analysis
+
+- [2.1 Modeling windows](2_cna/cna_tna_workshop26.qmd)
+
+### 3. Heterogeneous Network Analysis
+
+### 4. Epistemic Network Analysis
+
+
+### 5. Ordered Network Analysis
+
+
+---
+
+::: {.callout-note}
+These materials are under active development. Chapters will be added and updated regularly.
+:::

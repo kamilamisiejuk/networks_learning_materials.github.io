@@ -1,0 +1,30 @@
+[
+  {
+    "objectID": "about.html",
+    "href": "about.html",
+    "title": "About",
+    "section": "",
+    "text": "About this site\n\n1 + 1\n\n[1] 2"
+  },
+  {
+    "objectID": "index.html",
+    "href": "index.html",
+    "title": "Welcome to Networks and Beyond",
+    "section": "",
+    "text": "Welcome to Networks and Beyond, a collection of teaching and learning materials covering five core network analysis methods used in educational research and the learning sciences.\nThese materials are designed to support researchers, educators, and students who want to understand, apply, and critically evaluate network-based approaches to the analysis of learning and interaction data."
+  },
+  {
+    "objectID": "index.html#what-you-will-find-here",
+    "href": "index.html#what-you-will-find-here",
+    "title": "Welcome to Networks and Beyond",
+    "section": "What You Will Find Here",
+    "text": "What You Will Find Here\nEach section introduces one network analysis method, covering its theoretical foundations, practical methods, and applied examples from real educational contexts."
+  },
+  {
+    "objectID": "index.html#table-of-contents",
+    "href": "index.html#table-of-contents",
+    "title": "Welcome to Networks and Beyond",
+    "section": "Table of Contents",
+    "text": "Table of Contents\n\n1. Transition Network Analysis\n\n1.1 Student-AI collaboration: Programming tasks\n\n\n\n2. Co-occurrence Network Analysis\n\n2.1 Modeling windows\n\n\n\n3. Heterogeneous Network Analysis\n\n\n4. Epistemic Network Analysis\n\n\n5. Ordered Network Analysis\n\n\n\n\n\n\n\nNote\n\n\n\nThese materials are under active development. Chapters will be added and updated regularly."
+  }
+]
