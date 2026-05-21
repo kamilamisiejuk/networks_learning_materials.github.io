@@ -1,0 +1,545 @@
+---
+title: "1.1 Student-AI Collaboration: Programming Tasks"
+subtitle: "Transition Network Analysis — A Step-by-Step Tutorial"
+author: ""
+date: today
+engine: knitr
+execute:
+  eval: true
+  echo: true
+  warning: false
+  message: false
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    toc-expand: 1
+---
+
+# Introduction
+
+In this tutorial, we focus primarily on how to conduct **Transition Network Analysis (TNA)**, using the `tna` R package. To illustrate the approach, we draw on the study [add reference] as a guiding example. While additional analyses from the study are included for context, they are treated more briefly — please refer to other tutorials for more detailed guidance on those methods.
+
+The following research questions are addressed:
+
+- **RQ1:** What types of profiles emerge from student-AI interaction patterns?
+  → *k-means clustering*
+- **RQ2:** How do linguistic features differ across student profiles and assignments?
+  → *descriptive statistics, Kruskal–Wallis tests, and visualizations*
+- **RQ3:** How do student-AI interaction profiles relate to the content of the prompts?
+  → *standardized residuals and Transition Network Analysis (TNA)*
+
+---
+
+## Setup
+
+The following packages are required to run this tutorial. If you have not installed them yet, run the installation chunk below once before proceeding.
+
+```{r}
+#| label: install
+#| eval: false
+
+install.packages(c("tidyverse", "knitr", "scales", "sjPlot", "lme4", "here", "TraMineR", "tna"))
+```
+
+```{r}
+#| label: setup
+#| message: false
+
+setwd(here::here())
+
+library(tidyverse)
+library(tna)
+library(knitr)
+library(scales)
+library(sjPlot)
+library(lme4)
+library(TraMineR)
+library(here)
+```
+
+---
+
+## Dataset
+
+The pre-processed dataset contains **16,849 prompts** submitted by students interacting with a GPT-4o-mini chatbot across two course offerings. The fall 2024 semester (`f24`) included 84 students across 936 chat sessions and 6,862 prompts, while the spring 2025 semester (`s25`) was larger, with 119 students, 1,277 chat sessions, and 9,987 prompts.
+
+::: {.callout-important}
+**Data availability:** The pre-processed dataset (`data.csv`) is available at:
+`[ADD LINK HERE — e.g. GitHub release, Zenodo DOI, OSF project]`
+:::
+
+```{r}
+df <- read.csv("data.csv")
+```
+
+The variables fall into four groups.
+
+**Identifiers and metadata** — retained directly from the raw data with minor formatting:
+
+- `prompt_id` — unique prompt identifier
+- `userId` — anonymized student identifier
+- `chatId` — unique chat session identifier
+- `id_user_chat` — combined user–chat identifier used as the sequence unit in TNA
+- `topic` — assignment identifier (e.g., `a4`)
+- `semester` — course offering (e.g., `f24`)
+- `timestamp_posix` — prompt timestamp in UTC, used to order events chronologically
+
+**Dialogue act labels** — parsed from a hierarchical string format (`category > act`) using `tidyverse`:
+
+- `label` — full dialogue act tag (e.g., `writing_request>Write Code`)
+- `category` — top-level category used in TNA (e.g., `writing_request`, `conceptual_questions`)
+
+The most common label was `writing_request>Write Code` (15.0%), followed by `conceptual_questions>Python Library` (10.6%) and `writing_request>Write English` (8.0%). Together, the top three labels account for nearly a third of all prompts. Conceptual and contextual questions were also frequent (`conceptual_questions>Programming Language`, 7.5%; `conceptual_questions>Computer Science`, 7.0%; `contextual_questions>Assignment Clarification`, 6.4%), alongside context-providing prompts where students shared error messages or code.
+
+**Linguistic features** — derived from prompt text and used as outcome variables in RQ2:
+
+- `sentiment_compound` — VADER sentiment score (−1 to +1), computed offline via `vader` and `furrr`
+- `flesch_kincaid` — Flesch-Kincaid readability grade level via `quanteda`; higher values indicate more complex text
+- `spelling_error_rate` — proportion of misspelled words via `hunspell`
+- `punctuation_density` — characters per punctuation mark; lower values indicate denser punctuation
+- `word_prompt` — word count of each student prompt via `stringr`
+
+**Interaction structure variables** — aggregated per user with `dplyr` and used as clustering inputs in RQ1:
+
+- `num_prompt_per_user` — total prompts submitted across all sessions
+- `num_assign` — number of distinct assignments the student engaged with
+- `num_chats_per_assign` — number of chat sessions opened per assignment
+- `num_prompts_per_chat` — number of prompts sent within a single session
+- `num_chats_per_user` — total chat sessions across all assignments
+
+---
+
+# RQ1: Student Interaction Profiles
+
+[Describe RQ1 and what will be done.]
+
+## Clustering Preparation
+
+The five interaction structure variables are selected at the user level and z-standardized so that all features contribute equally to the clustering solution regardless of their original scale.
+
+```{r}
+#| label: clustering-prep
+
+set.seed(123)
+
+df_cluster <- df %>%
+  dplyr::select(userId, num_prompts_per_chat, num_prompt_per_user,
+                num_chats_per_user, num_chats_per_assign, num_assign)
+
+df_scaled <- scale(df_cluster %>% dplyr::select(-userId))
+df_scaled <- as.data.frame(df_scaled)
+```
+
+## Elbow Method
+
+K-means models are estimated for k = 1 to k = 10. For each solution, the total within-cluster sum of squares (WSS) is extracted and plotted. The optimal number of clusters is identified at the point where additional clusters yield diminishing reductions in within-cluster variance.
+
+```{r}
+#| label: elbow-method
+#| fig-cap: "Elbow curve for k-means clustering"
+
+wss <- sapply(1:10, function(k) {
+  kmeans(df_scaled, centers = k, nstart = 25)$tot.withinss
+})
+
+plot(1:10, wss, type = "b", pch = 19, frame = FALSE,
+     xlab = "Number of clusters (k)",
+     ylab = "Total within-cluster sum of squares",
+     main = "Elbow Method for Optimal k")
+```
+
+## K-Means Clustering
+
+Based on the elbow criterion, k-means clustering is performed with four clusters. The argument `nstart = 25` ensures 25 different random starting configurations, improving the likelihood of a stable global solution. Cluster-level means and standard deviations are then computed to interpret what each cluster represents, and Euclidean distances between centroids are calculated to assess how well-separated the profiles are.
+
+```{r}
+#| label: kmeans
+
+km_fit <- kmeans(df_scaled, centers = 4, nstart = 25)
+
+df_cluster$cluster <- km_fit$cluster
+df_scaled$cluster  <- km_fit$cluster
+
+# Cluster-level summary
+df_scaled %>%
+  group_by(cluster) %>%
+  summarise(
+    across(where(is.numeric), list(mean = mean, sd = sd), na.rm = TRUE),
+    n = n()
+  )
+
+# Euclidean distances between centroids
+centroids <- df_scaled %>%
+  group_by(cluster) %>%
+  summarise(across(where(is.numeric), mean, na.rm = TRUE))
+
+dist(centroids %>% dplyr::select(-cluster))
+```
+
+## Assign Profiles to Users
+
+The most frequently occurring cluster is determined for each user, merged back into the main dataset, and labeled with a descriptive interaction class.
+
+```{r}
+#| label: user-profiles
+
+df_user_clusters <- df_cluster %>%
+  group_by(userId) %>%
+  summarise(
+    cluster = as.integer(
+      names(sort(table(cluster), decreasing = TRUE)[1])
+    ),
+    .groups = "drop"
+  )
+
+df <- df %>%
+  left_join(df_user_clusters, by = "userId")
+
+df$interaction_class[df$cluster == 1] <- "Moderate"
+df$interaction_class[df$cluster == 2] <- "Intensive"
+df$interaction_class[df$cluster == 3] <- "Low"
+df$interaction_class[df$cluster == 4] <- "MultiChat"
+
+df$interaction_class <- as.factor(df$interaction_class)
+
+table(df$cluster)
+
+df %>%
+  dplyr::select(userId, interaction_class) %>%
+  distinct() %>%
+  dplyr::count(interaction_class)
+```
+
+---
+
+# RQ2: Linguistic Properties
+
+[Describe RQ2 and what will be done.]
+
+## Data Preparation and Normalization
+
+The relevant columns are selected and appropriate normalization applied to each feature based on its distributional properties:
+
+- `sentiment_compound`: near-normal → min–max scaling to [0, 1]
+- `spelling_error_rate`: slightly right-skewed → robust scaling (median/IQR)
+- `flesch_kincaid`: heavily right-skewed → robust scaling
+- `punctuation_density`: strongly right-skewed → log transform + min–max scaling
+
+```{r}
+#| label: rq2-prep
+
+summary(df %>%
+  dplyr::select(sentiment_compound, spelling_error_rate,
+                flesch_kincaid, punctuation_density))
+
+df_normalized <- df %>%
+  dplyr::select(userId, prompt_id, topic, interaction_class,
+                sentiment_compound, word_prompt, spelling_error_rate,
+                flesch_kincaid, punctuation_density) %>%
+  mutate(
+    sentiment_compound_scaled  = rescale(sentiment_compound, to = c(0, 1)),
+    spelling_error_rate_scaled = (spelling_error_rate - median(spelling_error_rate, na.rm = TRUE)) /
+                                  IQR(spelling_error_rate, na.rm = TRUE),
+    flesch_kincaid_scaled      = (flesch_kincaid - median(flesch_kincaid, na.rm = TRUE)) /
+                                  IQR(flesch_kincaid, na.rm = TRUE),
+    punctuation_density_log    = log1p(punctuation_density),
+    punctuation_density_scaled = rescale(log1p(punctuation_density), to = c(0, 1))
+  )
+```
+
+## Descriptive Statistics by Interaction Class
+
+```{r}
+#| label: descriptives
+
+df_normalized %>%
+  group_by(interaction_class) %>%
+  summarise(
+    n                        = n(),
+    mean_word_prompt         = mean(word_prompt, na.rm = TRUE),
+    sd_word_prompt           = sd(word_prompt, na.rm = TRUE),
+    mean_sentiment           = round(mean(sentiment_compound, na.rm = TRUE), 3),
+    sd_sentiment             = round(sd(sentiment_compound, na.rm = TRUE), 3),
+    mean_flesch              = mean(flesch_kincaid, na.rm = TRUE),
+    sd_flesch                = sd(flesch_kincaid, na.rm = TRUE),
+    mean_spelling_error_rate = round(mean(spelling_error_rate, na.rm = TRUE), 3),
+    sd_spelling_error_rate   = round(sd(spelling_error_rate, na.rm = TRUE), 3),
+    mean_punct_density       = mean(punctuation_density, na.rm = TRUE),
+    sd_punct_density         = sd(punctuation_density, na.rm = TRUE)
+  ) %>%
+  t()
+```
+
+## Kruskal–Wallis Tests
+
+Kruskal–Wallis tests evaluate whether each linguistic feature's distribution differs significantly across interaction classes.
+
+```{r}
+#| label: kruskal-tests
+
+features <- c("word_prompt", "sentiment_compound", "flesch_kincaid",
+              "spelling_error_rate", "punctuation_density")
+
+kruskal_results <- lapply(features, function(f) {
+  kruskal.test(as.formula(paste(f, "~ interaction_class")), data = df_normalized)
+})
+names(kruskal_results) <- features
+
+kruskal_table <- data.frame(
+  Feature    = features,
+  Chi_Square = round(sapply(kruskal_results, function(x) x$statistic), 2),
+  df         = sapply(kruskal_results, function(x) x$parameter),
+  p_value    = round(sapply(kruskal_results, function(x) x$p.value), 4)
+)
+
+kruskal_table$Significance <- cut(
+  kruskal_table$p_value,
+  breaks = c(-Inf, 0.001, 0.01, 0.05, Inf),
+  labels = c("***", "**", "*", "n.s.")
+)
+
+row.names(kruskal_table) <- NULL
+kruskal_table
+```
+
+## Feature Trajectories Across Topics
+
+Mean feature values are computed per topic and interaction class, then visualized in a faceted line plot with independent y-scales to account for differences in feature ranges.
+
+```{r}
+#| label: topic-plot
+#| fig-width: 14
+#| fig-height: 4
+#| fig-cap: "Mean linguistic feature values by topic and interaction class"
+
+color_map <- c(
+  "Low"       = "#E76F51",
+  "Moderate"  = "#ce9342",
+  "Intensive" = "#2A9D8F",
+  "MultiChat" = "#B67FDE"
+)
+
+df_normalized %>%
+  group_by(topic, interaction_class) %>%
+  summarise(
+    across(c(word_prompt, sentiment_compound, flesch_kincaid,
+             spelling_error_rate, punctuation_density),
+           ~ mean(.x, na.rm = TRUE)),
+    .groups = "drop"
+  ) %>%
+  pivot_longer(
+    cols      = c(word_prompt, sentiment_compound, flesch_kincaid,
+                  spelling_error_rate, punctuation_density),
+    names_to  = "feature",
+    values_to = "mean_value"
+  ) %>%
+  mutate(feature = recode(feature,
+    word_prompt         = "Number of Words",
+    sentiment_compound  = "Sentiment Score",
+    flesch_kincaid      = "Flesch-Kincaid Score",
+    spelling_error_rate = "Spelling Error Rate",
+    punctuation_density = "Punctuation Density")) %>%
+  ggplot(aes(x = topic, y = mean_value, color = interaction_class, group = interaction_class)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~feature, scales = "free_y", nrow = 1) +
+  scale_color_manual(values = color_map) +
+  labs(x = "Assignment", y = "Mean Value", color = "Student-AI Interaction Profile") +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    legend.title    = element_text(face = "bold"),
+    axis.text.x     = element_text(hjust = 1),
+    strip.text      = element_text(face = "bold")
+  )
+```
+
+## Linear Mixed-Effects Models
+
+Linear mixed-effects models are fitted for each linguistic feature with `topic_num`, `interaction_class`, and their interaction as fixed effects, and a random intercept for topic to account for repeated measures. The baseline category is set to "Moderate" so that coefficients for other classes are interpreted relative to this group.
+
+```{r}
+#| label: lmm-fit
+
+df_normalized <- df_normalized %>%
+  mutate(topic_num = as.numeric(factor(topic, levels = unique(topic))))
+
+df_normalized$interaction_class <- factor(df_normalized$interaction_class)
+df_normalized$interaction_class <- relevel(df_normalized$interaction_class, ref = "Moderate")
+
+lmm_models <- lapply(features, function(feat) {
+  lmer(as.formula(paste(feat, "~ topic_num * interaction_class + (1|topic)")),
+       data = df_normalized)
+})
+names(lmm_models) <- features
+```
+
+```{r}
+#| label: lmm-export
+#| eval: false
+
+tab_model(lmm_models,
+          show.re.var = TRUE,
+          show.icc    = TRUE,
+          show.r2     = TRUE,
+          dv.labels   = c("Number of Words", "Sentiment Score", "Flesch-Kincaid Score",
+                          "Spelling Error Rate", "Punctuation Density"),
+          file        = "LMM_all_features.html")
+```
+
+---
+
+# RQ3: Transition Network Analysis
+
+[Describe RQ3 and what will be done.]
+
+## Data Preparation
+
+The timestamps are converted to datetime format and the `category` column is recoded into simplified labels for use in the transition networks. The dataset is then transformed into sequence format, with each sequence defined by user–chat IDs and ordered by timestamp.
+
+```{r}
+#| label: rq3-prep
+
+df$timestamp_posix <- as.POSIXct(df$timestamp_posix,
+                                 format = "%Y-%m-%d %H:%M:%OS",
+                                 tz = "UTC")
+
+df$category_tna[df$category == "conceptual_questions"] <- "conceptual qs"
+df$category_tna[df$category == "contextual_questions"] <- "contextual qs"
+df$category_tna[df$category == "writing_request"]      <- "writing"
+df$category_tna[df$category == "editing_request"]      <- "editing"
+df$category_tna[df$category == "provide_context"]      <- "context"
+df$category_tna[df$category == "off_topic"]            <- "off topic"
+df$category_tna[df$category == "misc"]                 <- "misc"
+df$category_tna[df$category == "verification"]         <- "verification"
+
+table(df$category_tna)
+
+prompt_seq <- prepare_data(df,
+                           actor  = "id_user_chat",
+                           action = "category_tna",
+                           time   = "timestamp_posix")
+```
+
+## Transition Networks
+
+Sequence data is grouped by interaction class to build one transition network per user profile. Each plot shows how users move between categories over time, with edge thickness and labels representing transition strength. Only transitions above a minimum threshold are shown to reduce visual noise.
+
+```{r}
+#| label: tna-plots
+
+tna_models <- group_tna(prompt_seq, group = "interaction_class")
+
+for (grp in names(tna_models)) {
+  plot(tna_models[[grp]],
+       main                = grp,
+       edge.label.position = 0.68,
+       edge.label.margin   = 0.005,
+       color               = "white",
+       pieColor            = color_map[[grp]],
+       edge.color          = color_map[[grp]],
+       fade                = TRUE,
+       vsize               = 14,
+       minimum             = 0.1,
+       cut                 = 0.2,
+       edge.label.cex      = 1.1)
+}
+```
+
+## Community Detection
+
+Community detection identifies groups of states within each transition network that are more strongly connected to each other than to the rest of the network, revealing sub-patterns in sequential interaction behavior.
+
+```{r}
+#| label: communities
+
+for (grp in names(tna_models)) {
+  com <- communities(tna_models[[grp]])
+  plot(com, method = "spinglass",
+       edge.color = color_map[[grp]], pieColor = color_map[[grp]],
+       color = c("#eef5e8", "#e8eef5", "#f5e8ee"),
+       fade = TRUE, vsize = 13, edge.label.cex = 1.2, minimum = 0.1, cut = 0.2)
+}
+```
+
+## Centrality Analysis
+
+Centrality measures quantify the structural importance of each node (category) within the network, capturing transition frequency (strength), position on shortest paths (betweenness), and diffusion potential.
+
+```{r}
+#| label: centrality-plot
+#| fig-cap: "Node centrality measures per interaction class"
+
+cent <- centralities(tna_models,
+                     measures = c("InStrength", "OutStrength", "Betweenness", "Diffusion"),
+                     loops    = FALSE)
+
+plot(cent,
+     colors = c("#2A9D8F", "#E76F51", "#ce9342", "#B67FDE"),
+     ncol   = 2)
+```
+
+## Comparing Transition Networks
+
+This step highlights which transitions are more characteristic of one group versus another. The example below compares Moderate and Intensive: teal edges are more characteristic of the Moderate group, orange edges of the Intensive group.
+
+```{r}
+#| label: compare-networks
+#| fig-cap: "Comparison of Moderate vs Intensive transition networks"
+
+tna_comparison <- plot_compare(tna_models$Moderate,
+                               tna_models$Intensive,
+                               edge.label.position = 0.68,
+                               edge.label.margin   = 0.005,
+                               color               = "white",
+                               negCol              = "#2A9D8F",
+                               posCol              = "#ce9342",
+                               fade                = FALSE,
+                               vsize               = 13,
+                               edge.label.cex      = 1.2,
+                               minimum             = 0.04)
+
+#plot(tna_comparison)
+```
+
+## Permutation Test
+
+A permutation test evaluates whether the observed structural differences in centrality measures between the Intensive and Moderate groups are larger than would be expected by chance.
+
+```{r}
+#| label: permutation-test
+
+set.seed(123)
+perm_test <- permutation_test(
+  tna_models$Intensive, tna_models$Moderate,
+  measures = c("Betweenness", "Diffusion", "OutStrength", "InStrength")
+)
+```
+
+```{r}
+#| label: permutation-plot
+#| eval: false
+
+plot(perm_test,
+     edge.label.position = 0.68,
+     edge.label.margin   = 0.005,
+     color               = "white",
+     posCol              = "#2A9D8F",
+     negCol              = "#ce9342",
+     fade                = FALSE,
+     vsize               = 13,
+     minimum             = 0,
+     maximum             = 0.05,
+     edge.label.cex      = 1.2)
+```
+
+Significant pairwise differences (p ≤ 0.05) are extracted for reporting.
+
+```{r}
+#| label: significant-edges
+
+perm_test$edges$stats %>%
+  filter(p_value <= 0.05) %>%
+  mutate(comparison = "intensive_moderate")
+```

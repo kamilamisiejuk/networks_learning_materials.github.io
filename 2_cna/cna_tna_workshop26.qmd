@@ -1,0 +1,410 @@
+---
+title: "1.2 Student-AI Collaboration: Programming Tasks"
+subtitle: "Co-occurrence Network Analysis — A Step-by-Step Tutorial"
+author: ""
+date: today
+engine: knitr
+execute:
+  eval: true
+  echo: true
+  warning: false
+  message: false
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    toc-expand: 1
+---
+
+# Introduction
+
+In this tutorial, we focus primarily on how to conduct **Co-occurrence Network Analysis (CNA)**, using the `tna` R package. To illustrate the approach, we draw on the study [add reference] as a guiding example. While additional analyses from the study are included for context, they are treated more briefly — please refer to other tutorials for more detailed guidance on those methods.
+
+We present four possible implementations of a co-occurrence window in CNA: (1) single-message (window = 1 message), (2) multi-message (window = 3 messages), (3) fixed-duration (window = 5 minutes), and (4) duration-gap (window = 5-minutes-gap) (see Figure 2). Each implementation differs in how it defines the temporal boundaries within which code co-occurrences are counted, and produces distinct network structures depending on the collaboration setting — synchronous or asynchronous.
+
+The following research questions are addressed:
+
+- **RQ1:** [Add RQ1]
+  → *[method]*
+- **RQ2:** [Add RQ2]
+  → *[method]*
+
+---
+
+# Setup
+
+The following packages are required to run this tutorial. If you have not installed them yet, run the installation chunk below once before proceeding.
+
+```{r}
+#| label: install
+#| eval: false
+
+install.packages(c("tidyverse", "knitr", "here", "lubridate", "patchwork", "tna"))
+```
+
+```{r}
+#| label: setup
+#| message: false
+
+setwd(here::here())
+
+library(dplyr); library(tidyr); library(ggplot2); library(lubridate)
+library(knitr); library(here); library(tna); library(patchwork)
+```
+
+---
+
+# Dataset
+
+Two datasets are simulated to represent different collaboration settings. **Dataset 1** represents synchronous collaboration, where messages are sent in rapid succession with small gaps of 10–40 seconds. **Dataset 2** represents asynchronous collaboration, derived from Dataset 1 by replacing some gaps with longer breaks of up to 8 hours and adjusting timestamps to fall within daytime hours (07:00–24:00).
+
+Both datasets share the same structure: each row is a message sent by one of four students, annotated with five binary codes (`code1`–`code5`) indicating which coding categories apply to that message.
+
+::: {.callout-important}
+This tutorial uses two simulated datasets that are generated reproducibly in the chunk below. No external files are required.
+:::
+
+```{r}
+#| label: load-data
+
+set.seed(123)
+
+n_messages <- 500
+n_students <- 4
+students   <- paste0("student", 1:n_students)
+start_time <- as.POSIXct("2025-11-09 08:00:00", tz = "CET")
+
+small_gaps <- runif(n_messages, min = 10, max = 40)
+Time       <- start_time + cumsum(small_gaps)
+
+generate_code <- function(n, min_count = 150, max_count = 300) {
+  p <- runif(1, min_count / n, max_count / n)
+  sample(c(0, 1), n, replace = TRUE, prob = c(1 - p, p))
+}
+
+# Dataset 1: synchronous collaboration
+df1 <- data.frame(
+  message_id = 1:n_messages,
+  Time       = Time,
+  student_id = sample(students, n_messages, replace = TRUE),
+  code1      = generate_code(n_messages),
+  code2      = generate_code(n_messages),
+  code3      = generate_code(n_messages),
+  code4      = generate_code(n_messages),
+  code5      = generate_code(n_messages)
+)
+
+# Dataset 2: asynchronous collaboration
+df2        <- df1
+small_gaps <- runif(n_messages, min = 30, max = 180)
+
+n_large_gaps        <- 7
+large_gaps          <- runif(n_large_gaps, min = 30, max = 8 * 3600)
+large_gap_positions <- sort(sample(2:n_messages, n_large_gaps, replace = FALSE))
+small_gaps[large_gap_positions] <- large_gaps
+
+adjust_for_night <- function(start_time, gaps, start_hour = 7, end_hour = 24) {
+  times       <- cumsum(gaps) + as.numeric(start_time)
+  times_posix <- as.POSIXct(times, origin = "1970-01-01", tz = "CET")
+  for (i in seq_along(times_posix)) {
+    hour <- as.integer(format(times_posix[i], "%H"))
+    if (hour < start_hour) {
+      times_posix[i] <- as.POSIXct(
+        paste0(format(times_posix[i], "%Y-%m-%d"),
+               sprintf(" %02d:00:00", start_hour)),
+        tz = "CET"
+      )
+      if (i < length(times_posix)) {
+        delta <- times_posix[i] -
+          as.POSIXct(times[i], origin = "1970-01-01", tz = "CET")
+        times_posix[(i + 1):length(times_posix)] <-
+          times_posix[(i + 1):length(times_posix)] + delta
+      }
+    }
+  }
+  return(times_posix)
+}
+
+df2$Time <- adjust_for_night(min(df1$Time), small_gaps,
+                             start_hour = 7, end_hour = 24)
+
+# Pivot both datasets to long format (one row per active code per message)
+to_long <- function(df) {
+  df %>%
+    pivot_longer(cols      = starts_with("code"),
+                 names_to  = "action",
+                 values_to = "value") %>%
+    filter(value == 1) %>%
+    dplyr::select(-value)
+}
+
+df_long1 <- to_long(df1)
+df_long2 <- to_long(df2)
+```
+
+---
+
+# Single-Message Window (window = 1 message)
+
+As the window = 1 message approach does not consider the time or the order of messages, it produced identical results for Dataset 1 and Dataset 2 (see Figure 3b). Across all sessions, the total number of windows is 477, indicating that 23 messages either had no codes or only a single code. Since each message can be coded with a maximum of five codes (this was the total number of codes in our simulated code scheme), this also represents the maximum number of connections that can be recorded per window.
+
+```{r}
+#| label: single-message-window
+
+global_min <- 0
+global_max <- 1
+
+ctna1_df <- prepare_data(df_long1,
+                         actor  = "message_id",
+                         action = "action",
+                         time   = "Time")
+
+ctna1 <- ctna(ctna1_df, scaling = "minmax")
+
+plot(ctna1,
+     edge.label.position = 0.69,
+     edge.label.margin   = 0.005,
+     color               = "white",
+     edge.color          = "#264653",
+     pieColor            = "#264653",
+     fade                = FALSE,
+     vsize               = 13,
+     edge.label.cex      = 1.2,
+     minimum             = global_min,
+     maximum             = global_max)
+```
+
+# Multi-Message Window (window = 3 messages)
+
+The second implementation counts code co-occurrences across multiple consecutive messages, which requires manipulating the message IDs so that groups of consecutive messages are merged and treated as a single window (see Figure 4a). We set the window size to an ID representing three consecutive messages (see Figure 4b). Because the window = 3 messages approach counts all co-occurrences within these three-message groups, code self-occurrences are additionally generated. In this approach, the time and order parameters can be omitted entirely.
+
+```{r}
+#| label: multi-message-window
+#| fig-height: 7
+#| fig-width: 7
+
+df1 <- df1 %>% arrange(Time) %>% mutate(three_messages_id = ceiling(message_id / 3))
+df2 <- df2 %>% arrange(Time) %>% mutate(three_messages_id = ceiling(message_id / 3))
+
+df_long1 <- to_long(df1)
+df_long2 <- to_long(df2)
+
+ctna2_df <- prepare_data(df_long1,
+                         actor  = "three_messages_id",
+                         action = "action")
+
+ctna2 <- ctna(ctna2_df, scaling = "minmax")
+
+plot(ctna2,
+     edge.label.position = 0.69,
+     edge.label.margin   = 0.005,
+     color               = "white",
+     edge.color          = "#264653",
+     pieColor            = "#264653",
+     fade                = FALSE,
+     vsize               = 13,
+     edge.label.cex      = 1.2,
+     minimum             = global_min,
+     maximum             = global_max)
+```
+
+---
+
+
+# Fixed-Duration Window (window = 5 minutes)
+
+Another approach involves defining a fixed-duration window, where each window starts with the first message that follows the end of the previous one. This design makes the windows dynamic rather than fixed to the initial timestamp. To ensure that the analysis is strictly limited to five-minute intervals, we specified only the actor parameter and omitted the order and time parameters (see Figure 5a). Using the window = 5 minutes approach produces distinct networks for synchronous and asynchronous collaboration settings, as co-occurrence counting depends on whether message timestamps fall within or exceed the defined five-minute intervals (see Figure 5b and Figure 5c).
+
+```{r}
+#| label: fixed-duration-window
+#| fig-height: 7
+#| fig-width: 7
+
+assign_session <- function(df, window_minutes = 5) {
+  df            <- df %>% arrange(Time)
+  df$session_id <- NA_integer_
+  session_id    <- 1L
+  i             <- 1
+  n             <- nrow(df)
+
+  while (i <= n) {
+    start  <- df$Time[i]
+    end    <- start + minutes(window_minutes)
+    in_win <- df$Time <= end & is.na(df$session_id)
+    df$session_id[in_win] <- session_id
+    i          <- which(is.na(df$session_id))[1]
+    if (is.na(i)) break
+    session_id <- session_id + 1L
+  }
+  df
+}
+
+df1 <- assign_session(df1)
+df2 <- assign_session(df2)
+
+df_long1 <- to_long(df1)
+df_long2 <- to_long(df2)
+
+ctna3_syn  <- ctna(prepare_data(df_long1, actor = "session_id", action = "action"),
+                   scaling = "minmax")
+ctna3_asyn <- ctna(prepare_data(df_long2, actor = "session_id", action = "action"),
+                   scaling = "minmax")
+
+plot(ctna3_syn,
+     edge.label.position = 0.69, edge.label.margin = 0.005,
+     color = "white", edge.color = "#F4A261", pieColor = "#F4A261",
+     fade = FALSE, vsize = 13, edge.label.cex = 1.2,
+     minimum = global_min, maximum = global_max)
+
+plot(ctna3_asyn,
+     edge.label.position = 0.69, edge.label.margin = 0.005,
+     color = "white", edge.color = "#2A9D8F", pieColor = "#2A9D8F",
+     fade = FALSE, vsize = 13, edge.label.cex = 1.2,
+     minimum = global_min, maximum = global_max)
+
+plot_compare(ctna3_syn, ctna3_asyn,
+             edge.label.position = 0.68, edge.label.margin = 0.005,
+             color = "white", negCol = "#2A9D8F", posCol = "#F4A261",
+             fade = FALSE, vsize = 13, edge.label.cex = 1.2,
+             minimum = global_min, maximum = global_max)
+```
+
+# Duration-Gap Window (window = 5-minutes-gap)
+
+In the duration-gap window approach, we utilize the in-built functions: the `time_threshold` and `time` parameters. `time_threshold` was set to five minutes (300 seconds). The actor was defined as `student_id`, and timestamps were used to represent the time variable (see Figure 6a). This parameter defines a dynamic session window, where a new session begins whenever the gap between consecutive actions of the same actor exceeds five minutes. In our case, this means that a new session is initiated whenever the time between two consecutive messages from the same student is greater than five minutes. Another feature of this approach is that co-occurrences of codes are counted only within messages of each individual actor (student) for the specified threshold, and not across messages from other actors.
+
+```{r}
+#| label: duration-gap-window
+#| fig-height: 7
+#| fig-width: 7
+
+ctna4_syn  <- ctna(prepare_data(df_long1, actor = "student_id", action = "action",
+                                time = "Time", time_threshold = 300),
+                   scaling = "minmax")
+
+ctna4_asyn <- ctna(prepare_data(df_long2, actor = "student_id", action = "action",
+                                time = "Time", time_threshold = 300),
+                   scaling = "minmax")
+
+plot(ctna4_syn,
+     edge.label.position = 0.69, edge.label.margin = 0.005,
+     color = "white", edge.color = "#F4A261", pieColor = "#F4A261",
+     fade = FALSE, vsize = 13, edge.label.cex = 1.2,
+     minimum = global_min, maximum = global_max)
+
+plot(ctna4_asyn,
+     edge.label.position = 0.69, edge.label.margin = 0.005,
+     color = "white", edge.color = "#2A9D8F", pieColor = "#2A9D8F",
+     fade = FALSE, vsize = 13, edge.label.cex = 1.2,
+     minimum = global_min, maximum = global_max)
+
+plot_compare(ctna4_syn, ctna4_asyn,
+             edge.label.position = 0.68, edge.label.margin = 0.005,
+             color = "white", negCol = "#2A9D8F", posCol = "#F4A261",
+             fade = FALSE, vsize = 13, edge.label.cex = 1.2,
+             minimum = global_min, maximum = global_max)
+```
+
+---
+
+# Comparing Window Implementations
+
+## Centrality Analysis
+
+Centrality measures are computed for each window implementation and combined into a single data frame for comparison. This allows inspection of how the choice of window affects the structural importance of each code in the network.
+
+```{r}
+#| label: centrality-comparison
+
+color_map <- c(
+  "window=1 message"             = "#E76F51",
+  "window=3 messages"            = "#0096A6",
+  "window=5 minutes (syn.)"      = "#6A4C93",
+  "window=5 minutes (asyn.)"     = "#FFD166",
+  "window=5-minutes gap (syn.)"  = "#06D6A0",
+  "window=5-minutes gap (asyn.)" = "#C0C0C0"
+)
+
+bind_rows(
+  centralities(ctna1)      %>% mutate(group = "window=1 message"),
+  centralities(ctna2)      %>% mutate(group = "window=3 messages"),
+  centralities(ctna3_syn)  %>% mutate(group = "window=5 minutes (syn.)"),
+  centralities(ctna4_syn)  %>% mutate(group = "window=5-minutes gap (syn.)"),
+  centralities(ctna3_asyn) %>% mutate(group = "window=5 minutes (asyn.)"),
+  centralities(ctna4_asyn) %>% mutate(group = "window=5-minutes gap (asyn.)")
+) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 3)),
+         state = as.character(state)) %>%
+  dplyr::select(state, OutStrength, InStrength, BetweennessRSP, Diffusion, group) %>%
+  pivot_longer(cols      = c(OutStrength, InStrength, BetweennessRSP, Diffusion),
+               names_to  = "centrality",
+               values_to = "value") %>%
+  ggplot(aes(x = state, y = value, color = group, group = group)) +
+  geom_point(size = 2) +
+  geom_line(linewidth = 0.8) +
+  facet_wrap(~centrality, scales = "free") +
+  scale_color_manual(values = color_map) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    legend.title    = element_blank(),
+    strip.text      = element_text(face = "bold")
+  ) +
+  guides(color = guide_legend(ncol = 2)) +
+  labs(x = "", y = "") +
+  coord_flip()
+```
+
+## Network Comparisons
+
+To compare all window implementations pairwise, we define a helper function `plot_comparison_grid()` that automatically generates all possible pairs from a list of CNA models and arranges the resulting plots in a grid. It takes three arguments: `models` (a list of fitted CNA objects), `labels` (a character vector of names for each model), and `type` (either `"weight_density"` or `"scatterplot"`). Internally, it uses `combn()` to generate all unique pairs, calls `compare()` on each, and assembles the plots using `wrap_plots()` from `patchwork`.
+
+
+```{r}
+#| label: comparison-setup
+
+plot_comparison_grid <- function(models, labels, type = "weight_density",
+                                  method = "Pearson", ncol = 3) {
+  pairs <- combn(seq_along(models), 2, simplify = FALSE)
+  plots <- lapply(pairs, function(idx) {
+    i <- idx[1]; j <- idx[2]
+    p <- compare(models[[i]], models[[j]])
+    if (type == "scatterplot") {
+      plot(p, method = method, type = type,
+           name_x = labels[i], name_y = labels[j])
+    } else {
+      plot(p, type = type,
+           name_x = labels[i], name_y = labels[j])
+    }
+  })
+  wrap_plots(plots, ncol = ncol)
+}
+
+ctna_models <- list(ctna1, ctna2, ctna3_syn, ctna4_syn, ctna3_asyn, ctna4_asyn)
+ctna_labels <- c("1 message", "3 messages", "5 min (syn.)",
+                  "5-min gap (syn.)", "5 min (asyn.)", "5-min gap (asyn.)")
+```
+
+### Weight Density
+
+Weight density plots compare the distribution of edge weights between pairs of window implementations, showing how similar or different the co-occurrence structures are across approaches.
+
+```{r}
+#| label: weight-density-grid
+#| fig-width: 14
+#| fig-height: 10
+
+plot_comparison_grid(ctna_models, ctna_labels, type = "weight_density")
+```
+
+### Scatterplot Comparison
+
+Scatterplot comparisons show the correlation between edge weights across window pairs using Pearson correlation, providing a quantitative measure of network similarity.
+
+```{r}
+#| label: scatterplot-grid
+#| fig-width: 14
+#| fig-height: 10
+
+plot_comparison_grid(ctna_models, ctna_labels, type = "scatterplot")
+```
