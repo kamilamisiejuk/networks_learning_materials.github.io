@@ -3,7 +3,7 @@ project:
   output-dir: docs
 
 website:
-  title: "networks_learning_materials.github.io"
+  site-url: "https://kamilamisiejuk.github.io/networks_learning_materials.github.io/"
   navbar:
     left:
       - href: index.qmd
