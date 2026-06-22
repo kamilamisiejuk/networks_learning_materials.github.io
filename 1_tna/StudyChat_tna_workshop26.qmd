@@ -65,8 +65,9 @@ library(here)
 The pre-processed dataset contains **16,849 prompts** submitted by students interacting with a GPT-4o-mini chatbot across two course offerings. The fall 2024 semester (`f24`) included 84 students across 936 chat sessions and 6,862 prompts, while the spring 2025 semester (`s25`) was larger, with 119 students, 1,277 chat sessions, and 9,987 prompts.
 
 ::: {.callout-important}
-**Data availability:** The pre-processed dataset (`data.csv`) is available at:
-`[ADD LINK HERE — e.g. GitHub release, Zenodo DOI, OSF project]`
+**Data availability:** The original dataset is available at: `https://huggingface.co/datasets/wmcnicho/StudyChat`
+
+McNichols, H., Ikram, F., & Lan, A. (2026). The StudyChat dataset: Analyzing student dialogues with ChatGPT in an artificial intelligence course. In *Proceedings of the LAK26: 16th International Learning Analytics and Knowledge Conference* (pp. 53–63).
 :::
 
 ```{r}
@@ -353,39 +354,6 @@ df_normalized %>%
     axis.text.x     = element_text(hjust = 1),
     strip.text      = element_text(face = "bold")
   )
-```
-
-## Linear Mixed-Effects Models
-
-Linear mixed-effects models are fitted for each linguistic feature with `topic_num`, `interaction_class`, and their interaction as fixed effects, and a random intercept for topic to account for repeated measures. The baseline category is set to "Moderate" so that coefficients for other classes are interpreted relative to this group.
-
-```{r}
-#| label: lmm-fit
-
-df_normalized <- df_normalized %>%
-  mutate(topic_num = as.numeric(factor(topic, levels = unique(topic))))
-
-df_normalized$interaction_class <- factor(df_normalized$interaction_class)
-df_normalized$interaction_class <- relevel(df_normalized$interaction_class, ref = "Moderate")
-
-lmm_models <- lapply(features, function(feat) {
-  lmer(as.formula(paste(feat, "~ topic_num * interaction_class + (1|topic)")),
-       data = df_normalized)
-})
-names(lmm_models) <- features
-```
-
-```{r}
-#| label: lmm-export
-#| eval: false
-
-tab_model(lmm_models,
-          show.re.var = TRUE,
-          show.icc    = TRUE,
-          show.r2     = TRUE,
-          dv.labels   = c("Number of Words", "Sentiment Score", "Flesch-Kincaid Score",
-                          "Spelling Error Rate", "Punctuation Density"),
-          file        = "LMM_all_features.html")
 ```
 
 ---

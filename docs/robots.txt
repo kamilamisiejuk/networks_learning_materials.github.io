@@ -1,1 +1,1 @@
-Sitemap: https://kamilamisiejuk.github.io/networks_learning_materials.github.io/sitemap.xml
+Sitemap: https://github.com/kamilamisiejuk/networks/sitemap.xml
